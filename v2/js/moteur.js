@@ -5,6 +5,7 @@
 import { MOTS } from "./mots.js";
 import { etat, prog, progOuNouvelle, enregistrer } from "./store.js";
 import { aujourdhui, jourSemaine } from "./jour.js";
+import { TABLE_V1 } from "./table-v1.js";
 
 export const INTERVALLES = [1, 7, 30, 90]; // jours, après une réussite au niveau 1, 2, 3, 4
 export const NOUVEAUX_PAR_DECOUVERTE = 9;
@@ -238,10 +239,52 @@ export function apercuLot(j = aujourdhui(), encore = false) {
   return { revoir: revoir.map((m) => m.id), nouveaux, decouverte };
 }
 
-/** Candidats pour la Découverte : jamais vus, au hasard, sans deux mots liés dans le même lot. */
+/**
+ * Candidats pour la Découverte : jamais vus, au hasard, sans deux mots liés dans le même lot.
+ * Les mots déjà rencontrés en v1 passent en premier (ceux « à revoir » en tête).
+ */
 export function candidatsDecouverte() {
   const jamaisVus = melanger(MOTS.filter((m) => statut(m.id) === "nouveau" && peutDecouvrir(m)));
-  return jamaisVus.slice(0, 400);
+  const rang = (m) => ({ revoir: 0, vu: 1 }[prog(m.id)?.v1] ?? 2);
+  return jamaisVus.sort((a, b) => rang(a) - rang(b)).slice(0, 400);
+}
+
+/* ─── Import de la progression v1 ─── */
+
+/**
+ * Lit l'export « Exporter la liste de mots » de la v1 (words.json) et complète la progression v2,
+ * sans jamais toucher un mot déjà travaillé en v2 :
+ * - mot « maîtrisé » en v1 : déjà connu, à vérifier (niveau 2), étalé à 3 vérifications par jour à partir de J+7 ;
+ * - autre mot déjà vu en v1 (réussi une ou deux fois, ou « à revoir ») : proposé en premier à la Découverte.
+ */
+export function importerV1(texte, j = aujourdhui()) {
+  let donnees;
+  try { donnees = JSON.parse(texte); } catch (e) { throw new Error("Fichier illisible."); }
+  if (!Array.isArray(donnees) || !donnees.some((x) => x && x.mot && "status" in x))
+    throw new Error("Ce n'est pas l'export « liste de mots » de la v1.");
+  const r = { maitrises: 0, vus: 0, ignores: 0, introuvables: [] };
+  let rangVerif = 0;
+  for (const w of donnees) {
+    if (!w || !w.mot || w.isArchived) continue;
+    const vu = w.status !== "nouveau" || w.lastSeenDate;
+    if (!vu) continue;
+    const nom = parMot.has(w.mot) ? w.mot : TABLE_V1[w.mot];
+    if (!nom || !parMot.has(nom)) { r.introuvables.push(w.mot); continue; }
+    const id = parMot.get(nom).id;
+    const p = prog(id);
+    if (p && p.vu != null) { r.ignores++; continue; }
+    if (w.status === "maîtrisé") {
+      const q = progOuNouvelle(id);
+      Object.assign(q, { vu: j, known: true, lv: 2, due: j + 7 + Math.floor(rangVerif / 3), last: j, v1: "maitrise" });
+      rangVerif++;
+      r.maitrises++;
+    } else {
+      progOuNouvelle(id).v1 = w.status === "à_revoir" ? "revoir" : "vu";
+      r.vus++;
+    }
+  }
+  enregistrer();
+  return r;
 }
 
 export function lieA(mot, autres) {

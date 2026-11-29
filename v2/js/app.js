@@ -7,7 +7,7 @@ import {
   THEMES, parId, melanger, statut, compteurs, apercuLot, candidatsDecouverte, lieA, lotFaitAujourdhui,
   marquerAppris, marquerDejaConnu, reussite, echec, basculerFavori, noterIndice, liesAComparer, motsLies,
   choisirExercice, choixLequel, phraseATrous, verifier, premiereSyllabe, tirageFlash, reponseFlash,
-  validerJourSerie, serieAffichee, INTERVALLES, MAX_PROPOSES_DECOUVERTE, NOUVEAUX_PAR_DECOUVERTE,
+  validerJourSerie, serieAffichee, INTERVALLES, MAX_PROPOSES_DECOUVERTE, NOUVEAUX_PAR_DECOUVERTE, importerV1,
 } from "./moteur.js";
 import { son, debloquerSon } from "./sons.js";
 
@@ -743,6 +743,8 @@ function ecranReglages() {
         <button class="btn btn-s" data-a="maj">Mettre à jour l'app et les mots</button>
         <button class="btn btn-s" data-a="sauver">Sauvegarder ma progression</button>
         <button class="btn btn-s" data-a="restaurer">Restaurer une sauvegarde</button>
+        <button class="btn btn-s" data-a="importV1">Importer mes mots de la v1</button>
+        <p class="small muted">Dans la v1 : Réglages, « Exporter la liste de mots », puis choisis ici le fichier words.json. Les mots maîtrisés en v1 seront vérifiés à partir du 7ᵉ jour, 3 par jour ; les autres mots déjà vus passeront en premier à la Découverte.</p>
         <button class="btn btn-s" data-a="effacer" style="color:var(--danger)">Tout effacer</button>
       </div>
       <div class="ver">Lexis ${esc(VERSION)} · ${nf(MOTS.length)} mots</div>
@@ -882,6 +884,25 @@ const actions = {
     f.onchange = async () => {
       try { importer(await f.files[0].text()); appliquerApparence(); toast("Sauvegarde restaurée."); aller("accueil"); }
       catch (e) { toast(e.message || "Fichier illisible."); }
+    };
+    f.click();
+  },
+  importV1: () => {
+    const f = document.createElement("input");
+    f.type = "file"; f.accept = "application/json,.json";
+    f.onchange = async () => {
+      try {
+        const r = importerV1(await f.files[0].text());
+        alert(`Import terminé.
+
+• ${r.maitrises} mot(s) maîtrisé(s) en v1 : déjà connus, vérifiés à partir du 7ᵉ jour (3 par jour).
+• ${r.vus} autre(s) mot(s) déjà vu(s) : proposés en premier à la Découverte.` +
+          (r.ignores ? `
+• ${r.ignores} mot(s) déjà travaillé(s) en v2 : laissés tels quels.` : "") +
+          (r.introuvables.length ? `
+• Introuvables en v2 : ${r.introuvables.join(", ")}.` : ""));
+        rendre();
+      } catch (e) { toast(e.message || "Fichier illisible."); }
     };
     f.click();
   },

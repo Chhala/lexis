@@ -17,6 +17,7 @@ const FICHIERS = [
   "./js/moteur.js",
   "./js/sons.js",
   "./js/mots.js",
+  "./js/table-v1.js",
   "./icons/icon-192.png",
   "./icons/icon-512.png",
 ];
