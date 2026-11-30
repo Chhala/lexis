@@ -324,6 +324,56 @@ export function phraseATrous(mot) {
   return null;
 }
 
+/**
+ * Découpe un texte (définition, exemple) en morceaux, en repérant le mot lui-même ou une forme proche
+ * (« Surseoir à : … », « … comme le madère » pour madérisé, « l'alise » pour alisier).
+ * Sert à cacher le mot quand la définition est la question. Renvoie [{ t, cache }].
+ */
+export function decouperSansMot(texte, mot) {
+  const cible = normaliser(mot.m).replace(/-$/, "");
+  const morceaux = (texte || "").split(/([\s.,;:!?«»()\/"=]+)/);
+  if (!cible) return [{ t: texte, cache: false }];
+  const motsCible = cible.split(" ");
+  const elision = /^(?:[ldjmnst]|qu|jusqu|lorsqu|puisqu)'/i;
+  const forme = (tok) => normaliser(tok.replace(/[’]/g, "'").replace(elision, ""));
+  const correspond = (tok, attendu, dernier) => {
+    const f = forme(tok);
+    if (!f) return false;
+    if (!dernier || attendu.length < 3) return f === attendu;
+    const prefixe = attendu.length <= 4 ? attendu : attendu.slice(0, Math.max(4, attendu.length - 3));
+    // forme proche (madère pour madérisé) ou mot qui le contient (proclamer pour clamer)
+    return f.startsWith(prefixe) || (attendu.length >= 4 && f.includes(attendu));
+  };
+  const cache = new Array(morceaux.length).fill(false);
+  for (let i = 0; i < morceaux.length; i += 2) {
+    let k = i, ok = true;
+    const indices = [];
+    for (let w = 0; w < motsCible.length; w++) {
+      if (k >= morceaux.length || !correspond(morceaux[k], motsCible[w], w === motsCible.length - 1)) { ok = false; break; }
+      indices.push(k);
+      k += 2;
+    }
+    if (ok) for (let x = indices[0]; x <= indices[indices.length - 1]; x++) cache[x] = true;
+  }
+  const sortie = [];
+  morceaux.forEach((t, i) => {
+    if (!t) return;
+    if (cache[i] && i % 2 === 0) {
+      const el = t.replace(/[’]/g, "'").match(elision);
+      if (el) sortie.push({ t: t.slice(0, el[0].length), cache: false });
+      sortie.push({ t: el ? t.slice(el[0].length) : t, cache: true });
+    } else if (cache[i]) {
+      // séparateur à l'intérieur d'une expression cachée : fondu dans le trou
+    } else sortie.push({ t, cache: false });
+  });
+  // regrouper les trous successifs
+  return sortie.reduce((acc, m) => {
+    if (m.cache && acc.length && acc[acc.length - 1].cache) return acc;
+    acc.push(m);
+    return acc;
+  }, []);
+}
+
 /** Exercice d'un mot à revoir, selon son niveau (entrelacement des formes). */
 export function choisirExercice(mot) {
   const p = prog(mot.id);

@@ -7,7 +7,7 @@ import {
   THEMES, parId, melanger, statut, compteurs, apercuLot, candidatsDecouverte, lieA, lotFaitAujourdhui,
   marquerAppris, marquerDejaConnu, reussite, echec, basculerFavori, noterIndice, liesAComparer, motsLies,
   choisirExercice, choixLequel, phraseATrous, verifier, premiereSyllabe, tirageFlash, reponseFlash,
-  validerJourSerie, serieAffichee, INTERVALLES, MAX_PROPOSES_DECOUVERTE, NOUVEAUX_PAR_DECOUVERTE, importerV1,
+  validerJourSerie, serieAffichee, INTERVALLES, MAX_PROPOSES_DECOUVERTE, NOUVEAUX_PAR_DECOUVERTE, importerV1, decouperSansMot,
 } from "./moteur.js";
 import { son, debloquerSon } from "./sons.js";
 
@@ -50,6 +50,11 @@ const badge = (m) => `<span class="badge ${classeNature(m.n)}">${esc(m.n)}</span
 const themesHtml = (m) => (m.th || []).map((t) => `<span class="theme" title="${esc(THEMES[t] || t)}">${esc(t)}</span>`).join("");
 const etoile = (id) => `<button class="star ${prog(id)?.fav ? "on" : ""}" data-a="fav" data-id="${esc(id)}" aria-label="Favori">${prog(id)?.fav ? "★" : "☆"}</button>`;
 
+/** Texte où le mot (ou une forme proche) est remplacé par un trou : quand la définition est la question. */
+function sansMot(texte, m) {
+  return decouperSansMot(texte, m).map((p) => (p.cache ? "___" : esc(p.t))).join("");
+}
+
 function tournureHtml(m, montrerMot = true) {
   if (!m.t) return "";
   const t = esc(m.t).replace("___", montrerMot ? `<em>${esc(m.m)}</em>` : "___");
@@ -78,7 +83,11 @@ function carteMot(m, { alt = false, comparer = false, masques = null } = {}) {
   return `<div class="wcard ${alt ? "alt" : ""}">
     <div class="whead">${zone(m.id + ":mot", `<span class="word">${esc(m.m)}</span>`)}${badge(m)}${p?.dif ? '<span class="badge b-v">difficile</span>' : ""}${etoile(m.id)}</div>
     ${m.p ? zone(m.id + ":mot2", `<div class="pron">se prononce « ${esc(m.p)} »</div>`) : ""}
-    ${zone(m.id + ":def", `<div class="def">${esc(m.d)}</div>${tournureHtml(m)}${m.e ? `<div class="ex">${esc(m.e)}</div>` : ""}`)}
+    ${zone(m.id + ":def", (() => {
+      const motCache = masques && masques.cache(m.id + ":mot");
+      const txt = (s) => (motCache ? sansMot(s, m) : esc(s));
+      return `<div class="def">${txt(m.d)}</div>${tournureHtml(m, !motCache)}${m.e ? `<div class="ex">${txt(m.e)}</div>` : ""}`;
+    })())}
     ${m.o ? `<div class="note">${esc(m.o)}</div>` : ""}
     ${m.th ? `<div class="themes">${themesHtml(m)}</div>` : ""}
     ${comparer ? comparaisonHtml(m) : ""}
@@ -327,7 +336,7 @@ function ecranVerif() {
       <div class="wcard center-t" style="padding:1.3rem 1rem">
         <div class="${motVisible ? "" : "masque"}"><div class="masquable" style="padding:.3rem 0"><div class="word xl">${esc(m.m)}</div></div></div>
         <div style="margin-top:.3rem">${badge(m)}</div>
-        <div class="${defVisible ? "" : "masque"}" style="margin-top:1rem"><div class="masquable" style="padding:.6rem 0"><div class="def">${esc(m.d)}</div></div></div>
+        <div class="${defVisible ? "" : "masque"}" style="margin-top:1rem"><div class="masquable" style="padding:.6rem 0"><div class="def">${motVisible ? esc(m.d) : sansMot(m.d, m)}</div></div></div>
       </div>
     </div>
     <div class="bottom"><div class="btn-row"><button class="btn btn-s" data-a="verifPasser">Passer</button>
@@ -368,7 +377,7 @@ function ecranTest() {
   let corps = "", bas = "";
   if (item.type === "taper" || item.type === "trous") {
     if (item.type === "taper") {
-      corps = `<div class="q-lbl">Quel est le mot ? ${badge(m)}</div><div class="q">${esc(m.d)}</div>
+      corps = `<div class="q-lbl">Quel est le mot ? ${badge(m)}</div><div class="q">${sansMot(m.d, m)}</div>
         ${m.t ? `<div class="q-sub">Tournure : ${esc(m.t)}</div>` : ""}`;
     } else {
       const tr = phraseATrous(m);
@@ -386,7 +395,7 @@ function ecranTest() {
       ? `<div class="btn-row"><button class="btn btn-ko" data-a="defJuge" data-ok="0">Je ne savais pas</button><button class="btn btn-ok" data-a="defJuge" data-ok="1">Je savais</button></div>`
       : `<button class="btn btn-p" data-a="defVoir">Voir la définition</button>`;
   } else if (item.type === "lequel") {
-    corps = `<div class="q-lbl">Lequel ?</div><div class="q">${esc(m.d)}</div>
+    corps = `<div class="q-lbl">Lequel ?</div><div class="q">${sansMot(m.d, m)}</div>
       <div style="margin-top:1rem">${(item.choix ||= choixLequel(m)).map((c) => `<button class="choice" data-a="lequel" data-c="${esc(c)}">${esc(c)}</button>`).join("")}</div>`;
   }
   return `${tete}<div class="scr">${corps}</div>${bas ? `<div class="bottom">${bas}</div>` : ""}`;
@@ -522,7 +531,7 @@ function ecranFlash() {
   const sens = flash.sens[flash.idx];
   const question = sens === "mot"
     ? `<div class="word xl">${esc(m.m)}</div><div style="margin-top:.3rem">${badge(m)}</div>`
-    : `<div class="def" style="font-size:1.15rem;margin:0">${esc(m.d)}</div>${m.t ? `<div class="q-sub">Tournure : ${esc(m.t)}</div>` : ""}<div style="margin-top:.5rem">${badge(m)}</div>`;
+    : `<div class="def" style="font-size:1.15rem;margin:0">${flash.montre ? esc(m.d) : sansMot(m.d, m)}</div>${m.t ? `<div class="q-sub">Tournure : ${esc(m.t)}</div>` : ""}<div style="margin-top:.5rem">${badge(m)}</div>`;
   const reponse = sens === "mot"
     ? `<div class="def" style="margin:0">${esc(m.d)}</div>`
     : `<div class="word xl">${esc(m.m)}</div>`;
