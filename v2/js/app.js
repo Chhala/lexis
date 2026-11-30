@@ -13,7 +13,7 @@ import { son, debloquerSon } from "./sons.js";
 
 /* ─── Service worker : enregistré tout de suite (avant tout await) ─── */
 if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
-  navigator.serviceWorker.register("service-worker.js").catch((e) => console.warn("Service worker", e));
+  navigator.serviceWorker.register("service-worker.js", { updateViaCache: "none" }).catch((e) => console.warn("Service worker", e));
 }
 
 const shell = document.getElementById("shell");

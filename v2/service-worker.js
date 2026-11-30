@@ -1,9 +1,10 @@
 /* Lexis v2 — service worker (script classique, pas un module : compatibilité Safari).
-   Cache d'abord ; le nom du cache suit la version de l'app (js/version.js).
-   Une nouvelle version s'installe en attente et ne s'active qu'avec le bouton « Mettre à jour ». */
+   Cache d'abord. Une nouvelle version s'installe en attente et ne s'active qu'avec le bouton « Mettre à jour ».
+   La version est écrite ICI (et non importée) : Safari ne détecte une mise à jour que si ce fichier change.
+   _outils/publier.py la recopie depuis js/version.js à chaque publication. */
 
-importScripts("js/version.js");
-const CACHE = "lexis2-" + self.LEXIS_VERSION;
+const VERSION = "2.0.005";
+const CACHE = "lexis2-" + VERSION;
 
 const FICHIERS = [
   "./",
