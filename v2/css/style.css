@@ -41,7 +41,6 @@ input{font:inherit;color:inherit}
 
 /* ── Coquille ── */
 #shell{position:fixed;inset:0;display:flex;flex-direction:column;padding-top:var(--safe-top);background:var(--bg)}
-html.ios-app #shell{height:100lvh;bottom:auto}
 .top{display:flex;align-items:center;gap:.6rem;padding:.8rem 1.1rem .7rem;flex:none}
 .top .title{font-family:var(--display);font-size:1.6rem;font-weight:700;margin-right:auto}
 .top .spacer{margin-right:auto}
@@ -124,15 +123,16 @@ html.ios-app #shell{height:100lvh;bottom:auto}
 .cmp .k{font-size:.72rem;font-weight:600;text-transform:uppercase;letter-spacing:.05em;color:var(--primary);margin-bottom:.2rem}
 .cmp b{color:var(--primary)}
 .masquable{cursor:pointer;border-radius:8px}
-.masque .masquable{background:var(--mask);color:transparent!important;user-select:none;position:relative;min-height:2.2rem}
+.masque .masquable{background:var(--mask);color:transparent!important;user-select:none;position:relative;min-height:2.2rem;min-width:10.5rem}
 .masque .masquable *{visibility:hidden}
-.masque .masquable::after{content:'Toucher pour voir';position:absolute;inset:0;display:grid;place-items:center;color:var(--primary);font-size:.8rem;font-weight:500;visibility:visible}
+.masque .masquable::after{content:'Toucher pour voir';position:absolute;inset:0;display:grid;place-items:center;color:var(--primary);font-size:.8rem;font-weight:500;visibility:visible;white-space:nowrap}
 .toggles{display:flex;gap:.4rem;margin-bottom:.8rem;flex-wrap:wrap}
 .toggles button{font-size:.82rem;padding:.45rem .8rem;border-radius:99px;border:1px solid var(--line-2);color:var(--text-2);background:var(--bg-2)}
 .toggles button.on{background:var(--primary);border-color:var(--primary);color:var(--on-primary)}
 
 /* ── Questions ── */
 .q-lbl{font-size:.75rem;font-weight:600;text-transform:uppercase;letter-spacing:.05em;color:var(--text-3);margin-bottom:.45rem}
+.q-lbl .badge{text-transform:none;letter-spacing:0}
 .q{font-size:1.15rem;line-height:1.45;font-weight:500}
 .q-sub{margin-top:.6rem;color:var(--text-2)}
 .answer{width:100%;margin-top:1.1rem;border:1.5px solid var(--primary);border-radius:12px;padding:.8rem;font-size:max(1.1rem,16px);background:var(--bg);outline:none}
@@ -140,6 +140,7 @@ html.ios-app #shell{height:100lvh;bottom:auto}
 .hints{display:flex;gap:.5rem;margin-top:.7rem;align-items:center}
 .hint{font-size:.85rem;padding:.45rem .85rem;border-radius:99px;border:1px solid var(--line-2);color:var(--text-2)}
 .hint:disabled{opacity:.55}
+.hints .btn-court{width:auto;margin-left:auto;padding:.65rem 1.6rem}
 .garde{position:fixed;left:0;bottom:0;width:1px;height:1px;opacity:0;border:0;padding:0;font-size:16px}
 .answer-ok{border-radius:12px;padding:.8rem 1rem;background:var(--success-soft);color:var(--success)}
 .answer-ok .w{font-family:var(--display);font-size:1.45rem;font-weight:700}

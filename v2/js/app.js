@@ -90,7 +90,7 @@ function carteMot(m, { alt = false, comparer = false, masques = null } = {}) {
     })())}
     ${m.o ? `<div class="note">${esc(m.o)}</div>` : ""}
     ${m.th ? `<div class="themes">${themesHtml(m)}</div>` : ""}
-    ${comparer ? comparaisonHtml(m) : ""}
+    ${comparer ? zone(m.id + ":cmp", comparaisonHtml(m)) : ""}
   </div>`;
 }
 
@@ -301,6 +301,7 @@ function ecranMemo() {
   const masques = {
     cache: (cle) => {
       if (mm.devoiles.has(cle)) return false;
+      if (cle.endsWith(":cmp")) return mm.masque !== "tout"; // la comparaison contient mots et définitions
       if (mm.masque === "def") return cle.endsWith(":def");
       if (mm.masque === "mot") return cle.endsWith(":mot") || cle.endsWith(":mot2");
       return false;
@@ -334,17 +335,21 @@ function ecranVerif() {
     <div class="scr center">
       <div class="q-lbl center-t">Dans un autre ordre · ${v.passe === 1 ? "retrouve la définition" : "retrouve le mot"}</div>
       <div class="wcard center-t" style="padding:1.3rem 1rem">
-        <div class="${motVisible ? "" : "masque"}"><div class="masquable" style="padding:.3rem 0"><div class="word xl">${esc(m.m)}</div></div></div>
+        <div class="${motVisible ? "" : "masque"}"><div class="masquable" data-a="verifVoir" style="padding:.3rem 0"><div class="word xl">${esc(m.m)}</div></div></div>
         <div style="margin-top:.3rem">${badge(m)}</div>
-        <div class="${defVisible ? "" : "masque"}" style="margin-top:1rem"><div class="masquable" style="padding:.6rem 0"><div class="def">${motVisible ? esc(m.d) : sansMot(m.d, m)}</div></div></div>
+        <div class="${defVisible ? "" : "masque"}" style="margin-top:1rem"><div class="masquable" data-a="verifVoir" style="padding:.6rem 0"><div class="def">${motVisible ? esc(m.d) : sansMot(m.d, m)}</div></div></div>
       </div>
+      <p class="center-t" style="margin-top:.6rem"><button class="link small" data-a="verifPasser">Passer cette étape</button></p>
     </div>
-    <div class="bottom"><div class="btn-row"><button class="btn btn-s" data-a="verifPasser">Passer</button>
-      ${v.montre ? `<button class="btn btn-p" data-a="verifSuivant">Suivant</button>` : `<button class="btn btn-p" data-a="verifVoir">Voir</button>`}</div></div>`;
+    <div class="bottom">${v.montre
+      ? `<div class="btn-row"><button class="btn btn-ko" data-a="verifJuge" data-ok="0">Je ne savais pas</button><button class="btn btn-ok" data-a="verifJuge" data-ok="1">Je savais</button></div>`
+      : `<button class="btn btn-p" data-a="verifVoir">Voir</button>`}</div>`;
 }
 
-function verifSuivant() {
+/** Vérification (sans note) : un mot qu'on ne savait pas revient un peu plus loin dans le même passage. */
+function verifSuivant(su = true) {
   const v = session.verif;
+  if (!su) v.ordre.splice(Math.min(v.idx + 4, v.ordre.length), 0, v.ordre[v.idx]);
   v.idx++; v.montre = false;
   if (v.idx >= v.ordre.length) {
     if (v.passe === 1) { v.passe = 2; v.ordre = melanger(session.memo.mots); v.idx = 0; }
@@ -383,9 +388,10 @@ function ecranTest() {
       const tr = phraseATrous(m);
       corps = `<div class="q-lbl">Complète la phrase ${badge(m)}</div><div class="q">${esc(tr.avant)}<span class="trou"></span>${esc(tr.apres)}</div>`;
     }
+    // Bouton juste sous le champ : il reste visible au-dessus du clavier
     corps += `<div id="emplacement-champ"></div>
-      <div class="hints"><button class="hint" data-a="indice" ${t.indice ? "disabled" : ""}>${t.indice ? "Indice utilisé" : "Indice : 1ʳᵉ syllabe"}</button></div>`;
-    bas = `<button class="btn btn-p" data-a="valider">Valider</button>`;
+      <div class="hints"><button class="hint" data-a="indice" ${t.indice ? "disabled" : ""}>${t.indice ? "Indice utilisé" : "Indice : 1ʳᵉ syllabe"}</button>
+        <button class="btn btn-p btn-court" data-a="valider">Valider</button></div>`;
   } else if (item.type === "definition") {
     corps = `<div class="q-lbl">Retrouve la définition</div>
       <div class="wcard center-t" style="padding:1.3rem 1rem"><div class="word xl">${esc(m.m)}</div><div style="margin-top:.3rem">${badge(m)}</div>
@@ -411,14 +417,15 @@ function correctionHtml(m, d) {
   if (d.resultat === "faux") vous = `<div class="answer-you ko"><div class="small-k">Ta réponse</div><s>${esc(d.saisie || "—")}</s></div>`;
   else if (d.resultat === "presque") vous = `<div class="answer-you presque"><div class="small-k">Juste, mais attention à l'orthographe</div>${esc(d.saisie)}</div>`;
   else if (d.resultat === "juste") vous = `<div class="answer-you vide" style="color:var(--success);font-weight:600">✓ Juste${d.indice ? " (avec indice)" : ""}</div>`;
+  // « Continuer » juste sous les réponses : visible même si le clavier est resté ouvert
   return `<div class="scr">
       <div class="answer-ok"><div class="small-k">La réponse</div><div class="w">${esc(m.m)}</div></div>
       ${vous}
+      <button class="btn btn-p" style="margin-top:.8rem" data-a="continuer">Continuer</button>
       <div style="margin-top:.8rem">${carteMot(m, { alt: true })}</div>
       ${d.revient ? `<div class="info">↻ Ce mot reviendra un peu plus loin dans le lot.</div>` : ""}
       ${d.acquis ? `<div class="info" style="color:var(--success)">★ Mot acquis : il sort du calendrier.</div>` : ""}
-    </div>
-    <div class="bottom"><button class="btn btn-p" data-a="continuer">Continuer</button></div>`;
+    </div>`;
 }
 
 /** Enregistre une réponse du test. Seule la 1re réponse d'un mot compte pour le calendrier. */
@@ -455,6 +462,7 @@ function valider() {
   const { revient, acquis } = noterReponse(item, ok);
   t.dernier = { resultat, saisie, revient, acquis, indice: t.indice };
   t.phase = "correction";
+  correctionDepuis = Date.now();
   rendre();
 }
 
@@ -817,7 +825,7 @@ const actions = {
   pret: () => { demarrerVerif(); rendre(); },
   // Vérification
   verifVoir: () => { session.verif.montre = true; rendre(); },
-  verifSuivant: () => { verifSuivant(); rendre(); },
+  verifJuge: (el) => { verifSuivant(el.dataset.ok === "1"); rendre(); },
   verifPasser: () => { demarrerTest(); rendre(); },
   // Test
   valider,
@@ -933,7 +941,14 @@ shell.addEventListener("click", (e) => {
 champ.addEventListener("keydown", (e) => {
   if (e.key === "Enter") { e.preventDefault(); if (session?.test?.phase === "question") valider(); }
 });
-garde.addEventListener("keydown", (e) => { if (e.key === "Enter") e.preventDefault(); });
+// Pendant la correction, la touche « OK » du clavier passe à la question suivante
+// (après un court délai, pour ne pas sauter la correction en validant deux fois).
+let correctionDepuis = 0;
+garde.addEventListener("keydown", (e) => {
+  if (e.key !== "Enter") return;
+  e.preventDefault();
+  if (session?.test?.phase === "correction" && Date.now() - correctionDepuis > 600) continuer();
+});
 
 /* ─── Démarrage ─── */
 appliquerApparence();
