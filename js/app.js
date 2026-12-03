@@ -621,7 +621,7 @@ function ligneMot(m, j) {
   const s = statut(m.id, j);
   const dot = { nouveau: "d-new", encours: "d-cur", revoir: "d-due", acquis: "d-acq" }[s];
   return `<button class="row" data-a="fiche" data-id="${esc(m.id)}"><span class="dot ${dot}"></span>
-    <span class="m"><b>${esc(m.m)}</b>${prog(m.id)?.fav ? ' <span style="color:#E0A100">★</span>' : ""}<small>${esc(m.d)}</small></span>
+    <span class="m"><b>${esc(m.m)}</b>${prog(m.id)?.fav ? ' <span style="color:#E0A100">★</span>' : ""}<small data-a="deplier" data-id="${esc(m.id)}">${esc(m.d)}</small></span>
     <span class="tags">${badge(m)}${themesHtml(m)}</span></button>`;
 }
 
@@ -697,8 +697,14 @@ function ecranFiche() {
         <div>${[...lies.dansBase.map((l) => `<button class="link" data-a="fiche" data-id="${esc(l.id)}">${esc(l.m)}</button>`), ...lies.horsBase.map(esc)].join(", ")}</div>` : ""}
       <div class="h-lbl">Ma progression</div>
       <div class="card">
-        <div class="kv"><span>Statut</span><b style="color:${couleur}">${libS}${p && !p.acq && p.vu != null ? ` · ${p.lv} sur ${INTERVALLES.length}` : ""}</b></div>
-        ${p && !p.acq && p.due != null ? `<div class="kv"><span>Prochaine révision</span><b>${p.due <= aujourdhui() ? "aujourd'hui" : dateLisible(p.due)}</b></div>` : ""}
+        <div class="kv"><span>Statut</span><b style="color:${couleur}">${libS}</b></div>
+        ${p && !p.acq && p.vu != null ? (() => {
+          // Il faut réussir une révision à chaque niveau (1 à 4) pour que le mot soit acquis.
+          const reste = INTERVALLES.length - Math.max(1, p.lv || 1) + 1;
+          const faits = INTERVALLES.length - reste;
+          const points = INTERVALLES.map((_, i) => `<i class="pas ${i < faits ? "ok" : ""}"></i>`).join("");
+          return `<div class="kv"><span>Encore ${reste} révision${reste > 1 ? "s" : ""} à réussir</span><b class="pas-l">${points}</b></div>`;
+        })() : ""}
         ${p?.vu != null ? `<div class="kv"><span>Vu pour la 1re fois</span><b>${dateLisible(p.vu, { day: "numeric", month: "long", year: "numeric" })}</b></div>` : ""}
         ${p?.err ? `<div class="kv"><span>Erreurs</span><b>${p.err}</b></div>` : ""}
         ${p?.known ? `<div class="kv"><span>Déjà connu</span><b>oui</b></div>` : ""}
@@ -929,8 +935,21 @@ const actions = {
     Object.entries(LIB_STATUT).map(([v, label]) => ({ v, label, on: () => liste.statut === v })),
     (v) => { liste.statut = v || "tous"; liste.max = 100; }, false),
   plus: () => { liste.max += 200; majResultats(); },
-  fiche: (el) => aller("fiche", { id: el.dataset.id, retour: vue.nom === "fiche" ? vue.retour : vue.nom }),
-  retour: () => aller(vue.retour || "mots"),
+  fiche: (el) => {
+    // On retient la position dans la liste pour y revenir au retour.
+    if (vue.nom === "mots") liste.y = document.getElementById("scr-mots")?.scrollTop || 0;
+    aller("fiche", { id: el.dataset.id, retour: vue.nom === "fiche" ? vue.retour : vue.nom });
+  },
+  // Un tap sur la définition coupée la déplie (ou la replie) ; si elle est déjà entière, il ouvre la fiche.
+  deplier: (el) => {
+    if (el.classList.contains("ouvert") || el.scrollHeight > el.clientHeight + 1) el.classList.toggle("ouvert");
+    else actions.fiche(el);
+  },
+  retour: () => {
+    aller(vue.retour || "mots");
+    const scr = document.getElementById("scr-mots");
+    if (scr && liste.y) scr.scrollTop = liste.y;
+  },
   // Réglages
   taille: (el) => { etat.reglages.taille = +el.dataset.v; enregistrer(); appliquerApparence(); rendre(); },
   apparence: (el) => { etat.reglages.apparence = el.dataset.v; enregistrer(); appliquerApparence(); rendre(); },
