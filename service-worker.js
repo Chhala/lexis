@@ -1,107 +1,73 @@
-/* ═══════════════════════════════════════════════════════════════
-   LEXIS — service-worker.js  v1.2
-   Cache complet hors-ligne (Cache First pour assets, Network First
-   pour words.json au 1er lancement uniquement)
-═══════════════════════════════════════════════════════════════ */
+/* Lexis v2 — service worker (script classique, pas un module : compatibilité Safari).
+   Cache d'abord. Une nouvelle version s'installe en attente et ne s'active qu'avec le bouton « Mettre à jour ».
+   La version est écrite ICI (et non importée) : Safari ne détecte une mise à jour que si ce fichier change.
+   _outils/publier.py la recopie depuis js/version.js à chaque publication. */
 
-const CACHE_NAME    = 'lexis-v1.2';
-const WORDS_CACHE   = 'lexis-words-v1';
+const VERSION = "2.1.000";
+const CACHE = "lexis2-" + VERSION;
 
-/* Assets à précacher immédiatement à l'installation */
-const PRECACHE_ASSETS = [
-  './',
-  './index.html',
-  './app.js',
-  './manifest.json',
-  './words.json',
-  './icons/icon-192.png',
-  './icons/icon-512.png',
-  /* Google Fonts — mis en cache à la première visite */
+const FICHIERS = [
+  "./",
+  "./index.html",
+  "./manifest.json",
+  "./css/style.css",
+  "./js/version.js",
+  "./js/app.js",
+  "./js/jour.js",
+  "./js/store.js",
+  "./js/moteur.js",
+  "./js/sons.js",
+  "./js/mots.js",
+  "./js/table-v1.js",
+  "./icons/icon-192.png",
+  "./icons/icon-512.png",
+  "./icons/apple-touch-icon.png",
 ];
 
-/* ── Install : précacher tous les assets ── */
-self.addEventListener('install', event => {
-  event.waitUntil(
-    caches.open(CACHE_NAME)
-      .then(cache => cache.addAll(PRECACHE_ASSETS))
-      .then(() => self.skipWaiting())
-      .catch(err => {
-        /* words.json peut être volumineux, on ignore l'erreur si absent */
-        console.warn('[SW] Précache partiel :', err);
-        return self.skipWaiting();
-      })
-  );
-});
-
-/* ── Activate : supprimer les anciens caches ── */
-self.addEventListener('activate', event => {
-  event.waitUntil(
-    caches.keys().then(keys =>
-      Promise.all(
-        keys
-          .filter(k => k !== CACHE_NAME && k !== WORDS_CACHE)
-          .map(k => caches.delete(k))
-      )
-    ).then(() => self.clients.claim())
-  );
-});
-
-/* ── Fetch : stratégie hybride ── */
-self.addEventListener('fetch', event => {
-  const url = new URL(event.request.url);
-
-  /* Ignorer les requêtes non-GET et cross-origin (Google Fonts API) */
-  if (event.request.method !== 'GET') return;
-
-  /* words.json : Cache First (chargé une seule fois) */
-  if (url.pathname.endsWith('words.json')) {
-    event.respondWith(cacheFirst(event.request, WORDS_CACHE));
-    return;
-  }
-
-  /* Google Fonts : Stale While Revalidate */
-  if (url.hostname === 'fonts.googleapis.com' || url.hostname === 'fonts.gstatic.com') {
-    event.respondWith(staleWhileRevalidate(event.request, CACHE_NAME));
-    return;
-  }
-
-  /* Tout le reste (index.html, app.js, icons…) : Cache First */
-  event.respondWith(cacheFirst(event.request, CACHE_NAME));
-});
-
-/* ── Stratégies ── */
-
-async function cacheFirst(request, cacheName) {
-  const cached = await caches.match(request);
-  if (cached) return cached;
-  try {
-    const response = await fetch(request);
-    if (response.ok) {
-      const cache = await caches.open(cacheName);
-      cache.put(request, response.clone());
-    }
-    return response;
-  } catch {
-    /* Hors-ligne et pas en cache : retourner index.html comme fallback */
-    return caches.match('./index.html') || new Response('', { status: 503 });
-  }
-}
-
-async function staleWhileRevalidate(request, cacheName) {
-  const cache  = await caches.open(cacheName);
-  const cached = await cache.match(request);
-
-  const fetchPromise = fetch(request)
-    .then(response => {
-      if (response.ok) cache.put(request, response.clone());
-      return response;
+self.addEventListener("install", (e) => {
+  e.waitUntil(
+    caches.open(CACHE).then((c) =>
+      // cache: "reload" contourne le cache HTTP de GitHub Pages (10 minutes)
+      Promise.all(FICHIERS.map((f) => fetch(f, { cache: "reload" }).then((r) => c.put(f, r))))
+    ).then(async () => {
+      // Première installation, ou remplacement du service worker de la v1 (qui n'a pas de bouton
+      // « Mettre à jour ») : on s'active tout de suite. Sinon, on attend le bouton.
+      const clients = await self.clients.matchAll();
+      const dejaV2 = (await caches.keys()).some((k) => k.startsWith("lexis2-") && k !== CACHE);
+      if (!self.registration.active || clients.length === 0 || !dejaV2) self.skipWaiting();
     })
-    .catch(() => null);
+  );
+});
 
-  return cached || await fetchPromise || new Response('', { status: 503 });
-}
+self.addEventListener("activate", (e) => {
+  e.waitUntil(
+    caches.keys()
+      .then((cles) => Promise.all(cles.filter((k) => k.startsWith("lexis2-") && k !== CACHE).map((k) => caches.delete(k))))
+      .then(() => self.clients.claim())
+  );
+});
 
-/* ── Message : forcer la mise à jour ── */
-self.addEventListener('message', event => {
-  if (event.data === 'SKIP_WAITING') self.skipWaiting();
+self.addEventListener("message", (e) => {
+  if (e.data === "activer") self.skipWaiting();
+});
+
+self.addEventListener("fetch", (e) => {
+  const req = e.request;
+  if (req.method !== "GET") return;
+  const url = new URL(req.url);
+  if (url.searchParams.has("maj")) return; // vérification de version : toujours le réseau
+  // On ne cherche que dans notre propre cache : la v1 (même site) a les siens.
+  e.respondWith(
+    caches.open(CACHE).then((c) => c.match(req, { ignoreSearch: url.origin === location.origin })).then((enCache) => {
+      if (enCache) return enCache;
+      return fetch(req).then((rep) => {
+        // Polices Google : gardées pour le hors-ligne
+        if (rep.ok && (url.host.includes("fonts.g") || url.origin === location.origin)) {
+          const copie = rep.clone();
+          caches.open(CACHE).then((c) => c.put(req, copie));
+        }
+        return rep;
+      }).catch(() => (req.mode === "navigate" ? caches.open(CACHE).then((c) => c.match("./index.html")) : Response.error()));
+    })
+  );
 });
