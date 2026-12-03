@@ -19,7 +19,11 @@ const DEFAUT = {
   // dif = difficile, acq = acquis (sorti du calendrier), known = déjà connu à la découverte,
   // fav = favori, ind = nombre d'indices utilisés
   mots: {},
-  serie: { n: 0, max: 0, dernierJour: null, jokers: 0 },
+  // Série : n jours, max = meilleure série, dernierJour = dernier lot, couvert = jours manqués déjà traités,
+  // jokersUtilises / manques = jours (pour le calendrier), v1Jusqu = dernier jour de la série reprise de la v1,
+  // offert = joker de départ donné, bonusSemaine = semaine du dernier joker « Encore un lot », message = pour l'accueil
+  serie: { n: 0, max: 0, dernierJour: null, jokers: 0, couvert: null, jokersUtilises: [], manques: [], v1Jusqu: null, offert: false, bonusSemaine: null, message: null },
+  badges: {}, // id -> jour où il a été gagné
   decouverte: { dernier: null },
   journal: [], // { j, type: "lot" | "flash", nouveaux, revus, reussis, total }
 };

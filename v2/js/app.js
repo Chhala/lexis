@@ -8,6 +8,8 @@ import {
   marquerAppris, marquerDejaConnu, reussite, echec, basculerFavori, noterIndice, liesAComparer, motsLies,
   choisirExercice, choixLequel, phraseATrous, verifier, premiereSyllabe, tirageFlash, reponseFlash,
   validerJourSerie, serieAffichee, INTERVALLES, MAX_PROPOSES_DECOUVERTE, NOUVEAUX_PAR_DECOUVERTE, importerV1, decouperSansMot,
+  reconcilierSerie, prochainJoker, calendrierSerie, importerSerieV1, offrirJokerDeDepart, verifierBadges,
+  BADGES, JOKERS_MAX, JOURS_PAR_JOKER,
 } from "./moteur.js";
 import { son, debloquerSon } from "./sons.js";
 
@@ -192,9 +194,11 @@ function accueil() {
   const stat = (s, label, val, couleur) =>
     `<button class="card stat" data-a="voirStatut" data-s="${s}"><small>${label} ›</small><b style="color:${couleur}">${nf(val)}</b></button>`;
   const serie = serieAffichee(j);
-  return `<div class="top"><span class="title">Lexis</span>
-      <span class="streak" data-a="onglet" data-o="stats">🔥 ${serie}${etat.serie.jokers ? ` <span style="opacity:.75">· 🛡${etat.serie.jokers}</span>` : ""}</span></div>
+  const flamme = etat.badges?.lexicologue != null ? "👑" : "🔥";
+  return `<div class="top"><span class="title">L<em>e</em>xis</span>
+      <button class="streak" data-a="panneauSerie" aria-label="Série">${flamme} ${serie}${etat.serie.jokers ? ` <span style="opacity:.75">· 🛡${etat.serie.jokers}</span>` : ""}</button></div>
     <div class="scr">
+      ${etat.serie.message ? `<div class="banner banner-x"><span>${esc(etat.serie.message)}</span><button data-a="fermerMessage" aria-label="Fermer">✕</button></div>` : ""}
       <div class="hero">${hero}</div>
       <div class="card mode">
         <div class="ic">⚡</div>
@@ -484,9 +488,10 @@ function terminerLot() {
   const revusOk = s.revoir.filter((id) => t.premiers.get(id) === true).length;
   const rates = [...t.premiers].filter(([, ok]) => !ok).map(([id]) => id);
   etat.journal.push({ j: s.j, type: "lot", nouveaux: s.dec.choisis.length, connus: s.dec.connus.length, revus: s.revoir.length, reussis: revusOk });
-  const message = validerJourSerie(s.j);
+  const messages = validerJourSerie(s.j, { encore: s.encore });
+  const badges = verifierBadges(s.j);
   enregistrer();
-  s.bilan = { nouveaux: s.dec.choisis.length, connus: s.dec.connus.length, revus: s.revoir.length, revusOk, acquis: t.acquis, rates, message };
+  s.bilan = { nouveaux: s.dec.choisis.length, connus: s.dec.connus.length, revus: s.revoir.length, revusOk, acquis: t.acquis, rates, messages, badges };
   s.etape = "fin";
   son("fin");
 }
@@ -509,10 +514,12 @@ function ecranFin() {
   const peutEncore = encore.revoir.length || encore.nouveaux;
   const serie = etat.serie.n;
   return `<div class="scr">
-      <div class="center-t" style="font-size:2.4rem;margin-top:.6rem">🔥</div>
+      ${b.badges.length ? confettis() : ""}
+      <div class="center-t" style="font-size:2.4rem;margin-top:.6rem">${etat.badges?.lexicologue != null ? "👑" : "🔥"}</div>
       <div class="big">Lot terminé</div>
       <div class="sub">${serie} jour${serie > 1 ? "s" : ""} d'affilée</div>
-      ${b.message ? `<div class="banner" style="margin-top:.8rem">${esc(b.message)}</div>` : ""}
+      ${b.badges.map(nouveauBadgeHtml).join("")}
+      ${b.messages.map((m) => `<div class="banner" style="margin-top:.8rem;margin-bottom:0">${esc(m)}</div>`).join("")}
       <div class="res">${cartesBilan(b)}</div>
       ${b.rates.length ? `<div class="h-lbl">Ratés aujourd'hui</div>${b.rates.map((id) => {
         const m = parId.get(id);
@@ -565,6 +572,7 @@ function jugerFlash(su) {
   if (flash.idx >= flash.mots.length) {
     flash.fini = true;
     etat.journal.push({ j: aujourdhui(), type: "flash", total: flash.mots.length, reussis: flash.resultats.filter((r) => r.su).length });
+    flash.badges = verifierBadges();
     enregistrer();
     son("fin");
   }
@@ -591,6 +599,7 @@ function ecranFlashFin() {
       <div class="center-t" style="font-size:2.4rem;margin-top:.6rem">⚡</div>
       <div class="big">Flash terminé</div>
       <div class="sub">${ok} sur ${flash.mots.length}</div>
+      ${(flash.badges || []).map(nouveauBadgeHtml).join("")}
       ${rates.length ? `<div class="h-lbl">Ratés</div>${rates.map((id) => {
         const m = parId.get(id);
         return `<div class="miss"><div class="m"><b>${esc(m.m)}</b><small>${esc(m.d)}</small></div>${etoile(id)}</div>`;
@@ -713,6 +722,86 @@ function ecranFiche() {
     </div>`;
 }
 
+/* ═══════════════ SÉRIE ET BADGES ═══════════════ */
+
+function confettis() {
+  const couleurs = ["#5341D6", "#E0A100", "#3B7A12", "#A32D2D", "#7CC4E6"];
+  let h = "";
+  for (let i = 0; i < 36; i++)
+    h += `<i style="left:${Math.random() * 100}%;animation-delay:${(Math.random() * 0.6).toFixed(2)}s;background:${couleurs[i % 5]};transform:rotate(${Math.round(Math.random() * 180)}deg)"></i>`;
+  return `<div class="confettis" aria-hidden="true">${h}</div>`;
+}
+
+function nouveauBadgeHtml(b) {
+  return `<div class="newb"><div class="ic">${b.ic}</div><div><b>Nouveau badge : ${esc(b.nom)}</b><small>${esc(b.desc)}</small></div></div>`;
+}
+
+function badgesHtml() {
+  const familles = [...new Set(BADGES.map((b) => b.fam))];
+  return familles.map((fam) => {
+    let prochainMontre = false;
+    const lignes = BADGES.filter((b) => b.fam === fam).map((b) => {
+      const gagne = etat.badges?.[b.id] != null;
+      let progres = "";
+      if (!gagne && !prochainMontre) {
+        prochainMontre = true;
+        const v = Math.min(b.val(), b.but);
+        progres = ` · ${nf(v)} / ${nf(b.but)}<div class="pg"><i style="width:${Math.round((v / b.but) * 100)}%"></i></div>`;
+      }
+      return `<div class="bdg ${gagne ? "" : "lock"}"><div class="ic">${b.ic}</div>
+        <div class="t"><b>${esc(b.nom)}</b><small>${esc(b.desc)}${progres}</small></div>
+        <span class="ck">${gagne ? "✓" : "🔒"}</span></div>`;
+    }).join("");
+    return `<div class="h-lbl"${fam === familles[0] ? ' style="margin-top:.2rem"' : ""}>${esc(fam)}</div>${lignes}`;
+  }).join("");
+}
+
+/** Le prochain badge de régularité, avec sa progression (panneau de la flamme). */
+function prochainBadgeSerieHtml() {
+  const b = BADGES.find((x) => x.fam === "Régularité" && etat.badges?.[x.id] == null);
+  if (!b) return `<div class="bdg" style="border:none"><div class="ic">🏆</div><div class="t"><b>Tous les badges de régularité</b><small>Bravo !</small></div></div>`;
+  const v = Math.min(b.val(), b.but);
+  return `<div class="h-lbl">Prochain badge</div>
+    <div class="bdg lock" style="border:none;padding-top:0"><div class="ic">${b.ic}</div>
+      <div class="t"><b>${esc(b.nom)}</b><small>${esc(b.desc)} · ${nf(v)} / ${nf(b.but)}<div class="pg"><i style="width:${Math.round((v / b.but) * 100)}%"></i></div></small></div></div>`;
+}
+
+function ouvrirPanneauSerie() {
+  const j = aujourdhui();
+  reconcilierSerie(j);
+  const s = etat.serie;
+  const cal = calendrierSerie(j);
+  const pj = prochainJoker();
+  const symbole = { fait: "✓", v1: "✓", joker: "🛡", manque: "✗" };
+  const cases = cal.map((c) => {
+    const cl = [c.etat === "fait" || c.etat === "v1" ? "ok" : "", c.etat === "v1" ? "v1" : "", c.etat === "joker" ? "jk" : "",
+      c.etat === "manque" ? "ko" : "", !c.compte && !c.etat ? "off" : "", c.aujourdhui ? "today" : "", c.etat === "futur" ? "futur" : ""].join(" ");
+    return `<div class="d ${cl}"><small>${new Date(c.d * 864e5).getUTCDate()}</small>${symbole[c.etat] || ""}</div>`;
+  }).join("");
+  const fond = document.createElement("div");
+  fond.className = "sheet-bg";
+  fond.innerHTML = `<div class="sheet">
+    <div class="grab"></div>
+    <div class="big-flame"><span style="font-size:2rem">${etat.badges?.lexicologue != null ? "👑" : "🔥"}</span><b>${s.n || 0}</b><span class="muted">jour${(s.n || 0) > 1 ? "s" : ""} de série</span></div>
+    <div class="kpis">
+      <div class="card"><b>${s.max || 0}</b><small>meilleure série</small></div>
+      <div class="card"><b>🛡 ${s.jokers}</b><small>joker${s.jokers > 1 ? "s" : ""} sur ${JOKERS_MAX}</small></div>
+      <div class="card"><b>${pj == null ? "—" : pj + " j"}</b><small>${pj == null ? "jokers au complet" : "avant le prochain joker"}</small></div>
+    </div>
+    ${prochainBadgeSerieHtml()}
+    <div class="h-lbl">4 dernières semaines</div>
+    <div class="cal">${["L", "M", "M", "J", "V", "S", "D"].map((l) => `<div class="h">${l}</div>`).join("")}${cases}</div>
+    <div class="leg"><span>✓ lot fait</span><span>🛡 joker utilisé</span><span>✗ jour manqué</span><span>pointillés : jour non compté</span>${s.v1Jusqu != null ? "<span>✓ pâle : série de la v1</span>" : ""}</div>
+    <p class="small muted" style="margin-top:.7rem">Un joker par semaine de série (${JOURS_PAR_JOKER} jours) et un pour le premier « Encore un lot ? » de la semaine, ${JOKERS_MAX} au plus. Un jour compté manqué en consomme un.</p>
+    <div class="btn-row" style="margin-top:.9rem"><button class="btn btn-s" data-x="badges">Mes badges</button><button class="btn btn-p" data-x="fermer">OK</button></div>
+  </div>`;
+  fond.addEventListener("click", (e) => {
+    if (e.target === fond || e.target.closest('[data-x="fermer"]')) { fond.remove(); rendre(); }
+    else if (e.target.closest('[data-x="badges"]')) { fond.remove(); aller("stats"); }
+  });
+  document.body.appendChild(fond);
+}
+
 /* ═══════════════ STATS ═══════════════ */
 
 function ecranStats() {
@@ -728,8 +817,10 @@ function ecranStats() {
   const kv = (k, v) => `<div class="kv"><span>${k}</span><b>${v}</b></div>`;
   return `<div class="top"><span class="title">Stats</span></div>
     <div class="scr">
+      ${badgesHtml()}
       <div class="h-lbl">Série</div>
-      <div class="card">${kv("Série actuelle", `🔥 ${serieAffichee(j)} jour${serieAffichee(j) > 1 ? "s" : ""}`)}${kv("Meilleure série", `${s.max} jour${s.max > 1 ? "s" : ""}`)}${kv("Jokers", `🛡 ${s.jokers} (un tous les 15 jours de série, 5 au plus)`)}${kv("Jours comptés", joursTexte(etat.reglages.jours))}</div>
+      <div class="card">${kv("Série actuelle", `🔥 ${serieAffichee(j)} jour${serieAffichee(j) > 1 ? "s" : ""}`)}${kv("Meilleure série", `${s.max} jour${s.max > 1 ? "s" : ""}`)}${kv("Jokers", `🛡 ${s.jokers} sur ${JOKERS_MAX}`)}${kv("Jours comptés", joursTexte(etat.reglages.jours))}
+        <button class="btn btn-s" style="margin-top:.6rem" data-a="panneauSerie">Voir le calendrier</button></div>
       <div class="h-lbl">Mes mots</div>
       <div class="card">${kv("Acquis", nf(c.acquis))}${kv("En cours", nf(c.encoursTotal))}${kv("dont à revoir aujourd'hui", nf(c.revoir))}${kv("Difficiles", nf(c.difficiles))}${kv("Déjà connus à la découverte", nf(c.connus))}${kv("Favoris", nf(c.favoris))}${kv("Jamais vus", nf(c.nouveau))}</div>
       <div class="h-lbl">30 derniers jours</div>
@@ -760,8 +851,10 @@ function ecranReglages() {
         <button class="btn btn-s" data-a="maj">Mettre à jour l'app et les mots</button>
         <button class="btn btn-s" data-a="sauver">Sauvegarder ma progression</button>
         <button class="btn btn-s" data-a="restaurer">Restaurer une sauvegarde</button>
-        <button class="btn btn-s" data-a="importV1">Importer mes mots de la v1</button>
-        <p class="small muted">Dans la v1 : Réglages, « Exporter la liste de mots », puis choisis ici le fichier words.json. Les mots maîtrisés en v1 seront vérifiés à partir du 7ᵉ jour, 3 par jour ; les autres mots déjà vus passeront en premier à la Découverte.</p>
+        <button class="btn btn-s" data-a="importV1">Importer depuis la v1</button>
+        <p class="small muted">Deux fichiers possibles, exportés depuis les Réglages de la v1 :<br>
+          • « Exporter ma progression » : ta série (et ta meilleure série) continue en v2 ;<br>
+          • « Exporter la liste de mots » (words.json) : les mots maîtrisés en v1 seront vérifiés à partir du 7ᵉ jour, 3 par jour ; les autres mots déjà vus passeront en premier à la Découverte.</p>
         <button class="btn btn-s" data-a="effacer" style="color:var(--danger)">Tout effacer</button>
       </div>
       <div class="ver">Lexis ${esc(VERSION)} · ${nf(MOTS.length)} mots</div>
@@ -909,7 +1002,17 @@ const actions = {
     f.type = "file"; f.accept = "application/json,.json";
     f.onchange = async () => {
       try {
-        const r = importerV1(await f.files[0].text());
+        const texte = await f.files[0].text();
+        let donnees = null;
+        try { donnees = JSON.parse(texte); } catch (e) { /* signalé plus bas */ }
+        if (donnees && !Array.isArray(donnees) && donnees.settings) {
+          const r = importerSerieV1(donnees);
+          verifierBadges();
+          alert(`Série reprise de la v1.\n\n• Série en v1 : ${r.serieV1} jours (meilleure : ${r.meilleureV1}).\n• Série actuelle, avec les lots faits en v2 : ${r.serie} jours.\n• Jokers : ${r.jokers} sur ${JOKERS_MAX}.`);
+          rendre();
+          return;
+        }
+        const r = importerV1(texte);
         alert(`Import terminé.
 
 • ${r.maitrises} mot(s) maîtrisé(s) en v1 : déjà connus, vérifiés à partir du 7ᵉ jour (3 par jour).
@@ -923,6 +1026,8 @@ const actions = {
     };
     f.click();
   },
+  panneauSerie: () => ouvrirPanneauSerie(),
+  fermerMessage: () => { etat.serie.message = null; enregistrer(); rendre(); },
   effacer: () => {
     if (!confirm("Effacer toute ta progression dans Lexis v2 ? Pense à sauvegarder avant.")) return;
     if (!confirm("Vraiment tout effacer ? Ce n'est pas réversible.")) return;
@@ -951,5 +1056,8 @@ garde.addEventListener("keydown", (e) => {
 });
 
 /* ─── Démarrage ─── */
+offrirJokerDeDepart();
+reconcilierSerie();
+verifierBadges();
 appliquerApparence();
 rendre();

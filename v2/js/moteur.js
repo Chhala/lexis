@@ -4,7 +4,7 @@
 
 import { MOTS } from "./mots.js";
 import { etat, prog, progOuNouvelle, enregistrer } from "./store.js";
-import { aujourdhui, jourSemaine } from "./jour.js";
+import { aujourdhui, jourSemaine, dateLisible } from "./jour.js";
 import { TABLE_V1 } from "./table-v1.js";
 
 export const INTERVALLES = [1, 7, 30, 90]; // jours, après une réussite au niveau 1, 2, 3, 4
@@ -123,7 +123,7 @@ export function echec(id, j = aujourdhui()) {
   p.last = j;
   p.err = (p.err || 0) + 1;
   p.consec = (p.consec || 0) + 1;
-  if (p.consec >= 2) p.dif = true;
+  if (p.consec >= 2) { p.dif = true; p.etaitDif = true; }
   if (p.acq) {
     p.acq = false;
     p.lv = 1;
@@ -443,46 +443,185 @@ export function reponseFlash(id, su, j = aujourdhui()) {
   return null;
 }
 
-/* ─── Série de jours ─── */
+/* ─── Série de jours ─── (règles : conception/recompenses.md) */
 
-function joursComptesManques(de, a) {
-  let n = 0;
-  for (let j = de + 1; j < a; j++) if (etat.reglages.jours.includes(jourSemaine(j))) n++;
-  return n;
+export const JOKERS_MAX = 3;
+export const JOURS_PAR_JOKER = 5; // un joker par semaine complète de série
+
+function estCompte(j) {
+  return etat.reglages.jours.includes(jourSemaine(j));
 }
 
-/** À la fin d'un lot. Renvoie un message à afficher (joker utilisé, série repartie) ou null. */
-export function validerJourSerie(j = aujourdhui()) {
+const semaineDe = (j) => Math.floor((j + 3) / 7); // semaines du lundi au dimanche
+
+function joursLot() {
+  return new Set(etat.journal.filter((e) => e.type === "lot").map((e) => e.j));
+}
+
+export function jourDepuisISO(iso) {
+  const [a, m, d] = String(iso || "").slice(0, 10).split("-").map(Number);
+  if (!a || !m || !d) return null;
+  return Math.round(Date.UTC(a, m - 1, d) / 864e5);
+}
+
+/** Le joker offert au départ (une seule fois). */
+export function offrirJokerDeDepart() {
   const s = etat.serie;
-  let message = null;
-  if (s.dernierJour === j) return null;
-  if (s.dernierJour == null) {
-    s.n = 1;
+  if (s.offert) return;
+  s.offert = true;
+  s.jokers = Math.min(JOKERS_MAX, (s.jokers || 0) + 1);
+  enregistrer();
+}
+
+const nomJour = (j) => dateLisible(j, { weekday: "long", day: "numeric", month: "long" });
+
+/**
+ * Jours comptés manqués depuis le dernier lot (aujourd'hui exclu : il est encore temps).
+ * Chacun consomme un joker ; sans assez de jokers, la série repart de zéro.
+ * Le message est gardé pour l'accueil.
+ */
+export function reconcilierSerie(j = aujourdhui()) {
+  const s = etat.serie;
+  if (s.dernierJour == null) return;
+  const depuis = Math.max(s.dernierJour, s.couvert ?? -Infinity);
+  const manques = [];
+  for (let d = depuis + 1; d < j; d++) if (estCompte(d)) manques.push(d);
+  if (!manques.length) return;
+  s.jokersUtilises ||= [];
+  s.manques ||= [];
+  if (s.n > 0 && s.jokers >= manques.length) {
+    s.jokers -= manques.length;
+    s.jokersUtilises.push(...manques);
+    s.message = manques.length === 1
+      ? `🛡 Un joker a protégé ta série : ${nomJour(manques[0])} manqué.`
+      : `🛡 ${manques.length} jokers ont protégé ta série (${manques.map((d) => nomJour(d)).join(", ")}).`;
   } else {
-    const manques = joursComptesManques(s.dernierJour, j);
-    if (manques === 0) s.n++;
-    else if (s.jokers >= manques) {
-      s.jokers -= manques;
-      s.n++;
-      message = `${manques > 1 ? manques + " jokers utilisés" : "1 joker utilisé"} pour ${manques > 1 ? manques + " jours manqués" : "1 jour manqué"}.`;
-    } else {
-      message = `Série repartie à 1 (${manques} jour${manques > 1 ? "s" : ""} manqué${manques > 1 ? "s" : ""}).`;
-      s.n = 1;
-      s.jokers = 0;
+    s.manques.push(...manques);
+    if (s.n > 0) s.message = `Ta série de ${s.n} jour${s.n > 1 ? "s" : ""} s'est arrêtée (${manques.length} jour${manques.length > 1 ? "s" : ""} manqué${manques.length > 1 ? "s" : ""}). Elle repart au prochain lot.`;
+    s.n = 0;
+  }
+  s.couvert = j - 1;
+  enregistrer();
+}
+
+/** À la fin d'un lot. Renvoie les messages à afficher (joker gagné…). */
+export function validerJourSerie(j = aujourdhui(), { encore = false } = {}) {
+  const s = etat.serie;
+  const messages = [];
+  reconcilierSerie(j);
+  if (s.dernierJour !== j) {
+    s.n = (s.n || 0) + 1;
+    s.dernierJour = j;
+    s.max = Math.max(s.max || 0, s.n);
+    if (s.n % JOURS_PAR_JOKER === 0 && s.jokers < JOKERS_MAX) {
+      s.jokers++;
+      messages.push(`🛡 +1 joker : ${s.n} jours de série.`);
     }
   }
-  const avant = s.n - 1;
-  if (Math.floor(s.n / 15) > Math.floor(avant / 15)) s.jokers = Math.min(5, s.jokers + 1);
-  s.max = Math.max(s.max, s.n);
-  s.dernierJour = j;
+  if (encore && s.bonusSemaine !== semaineDe(j) && s.jokers < JOKERS_MAX) {
+    s.jokers++;
+    s.bonusSemaine = semaineDe(j);
+    messages.push("🛡 +1 joker pour ce lot en plus (un par semaine).");
+  }
   enregistrer();
-  return message;
+  return messages;
 }
 
-/** Série affichée : 0 si des jours comptés ont été manqués sans assez de jokers. */
-export function serieAffichee(j = aujourdhui()) {
+export function serieAffichee() {
+  return etat.serie.n || 0;
+}
+
+export function prochainJoker() {
   const s = etat.serie;
-  if (s.dernierJour == null) return 0;
-  const manques = joursComptesManques(s.dernierJour, j);
-  return manques > s.jokers ? 0 : s.n;
+  if (s.jokers >= JOKERS_MAX) return null;
+  return JOURS_PAR_JOKER - ((s.n || 0) % JOURS_PAR_JOKER);
+}
+
+/** Les 4 dernières semaines (du lundi), pour le panneau de la flamme. */
+export function calendrierSerie(j = aujourdhui(), semaines = 4) {
+  const s = etat.serie;
+  const lundi = j - ((jourSemaine(j) + 6) % 7) - 7 * (semaines - 1);
+  const lots = joursLot();
+  const jokers = new Set(s.jokersUtilises || []);
+  const manques = new Set(s.manques || []);
+  const jours = [];
+  for (let d = lundi; d < lundi + 7 * semaines; d++) {
+    let etatJour = "";
+    if (d > j) etatJour = "futur";
+    else if (lots.has(d)) etatJour = "fait";
+    else if (s.v1Jusqu != null && d <= s.v1Jusqu && estCompte(d)) etatJour = "v1";
+    else if (jokers.has(d)) etatJour = "joker";
+    else if (manques.has(d)) etatJour = "manque";
+    jours.push({ d, etat: etatJour, compte: estCompte(d), aujourdhui: d === j });
+  }
+  return jours;
+}
+
+/**
+ * Reprend la série de la v1 (fichier « Exporter ma progression ») :
+ * série et meilleure série de la v1, puis les lots faits depuis en v2 la prolongent.
+ */
+export function importerSerieV1(donnees, j = aujourdhui()) {
+  const r = donnees?.settings;
+  if (!r || r.currentStreak == null) throw new Error("Ce n'est pas l'export « Exporter ma progression » de la v1.");
+  const fin = jourDepuisISO(r.lastLearningDate);
+  if (fin == null) throw new Error("Date du dernier apprentissage introuvable dans le fichier.");
+  const s = etat.serie;
+  const jokersV2 = s.jokers || 0;
+  Object.assign(s, {
+    n: r.currentStreak || 0,
+    max: Math.max(r.longestStreak || 0, r.currentStreak || 0, s.max || 0),
+    dernierJour: fin, couvert: fin, v1Jusqu: fin,
+    jokers: Math.min(JOKERS_MAX, Math.max(jokersV2, r.jokers || 0)),
+    jokersUtilises: [], manques: [],
+  });
+  // les lots faits en v2 après le dernier jour de la v1 prolongent la série
+  for (const d of [...joursLot()].filter((d) => d > fin).sort((a, b) => a - b)) validerJourSerie(d);
+  s.message = null;
+  reconcilierSerie(j);
+  s.max = Math.max(s.max, s.n);
+  enregistrer();
+  return { serieV1: r.currentStreak || 0, meilleureV1: r.longestStreak || 0, serie: s.n, jokers: s.jokers };
+}
+
+/* ─── Badges ─── */
+
+const nbAncres = () => Object.values(etat.mots).filter((p) => p.vu != null && (p.acq || p.lv >= 4)).length;
+const nbAcquis = () => Object.values(etat.mots).filter((p) => p.acq).length;
+const FAM_ANCRES = "Mots ancrés (retrouvés après un mois)";
+const FAM_ACQUIS = "Mots acquis (retrouvés après 3 mois)";
+const serieMax = () => etat.serie.max || 0;
+
+export const BADGES = [
+  { id: "serie7", fam: "Régularité", ic: "🌱", nom: "Motivé", desc: "7 jours de série", but: 7, val: serieMax },
+  { id: "serie30", fam: "Régularité", ic: "🔥", nom: "Persévérant", desc: "30 jours de série", but: 30, val: serieMax },
+  { id: "serie100", fam: "Régularité", ic: "⚡", nom: "Acharné", desc: "100 jours de série", but: 100, val: serieMax },
+  { id: "serie365", fam: "Régularité", ic: "🏆", nom: "Résolu", desc: "365 jours de série", but: 365, val: serieMax },
+  { id: "ancre25", fam: FAM_ANCRES, ic: "⚓", nom: "Premiers ancrages", desc: "25 mots ancrés", but: 25, val: nbAncres },
+  { id: "ancre100", fam: FAM_ANCRES, ic: "📖", nom: "Lettré", desc: "100 mots ancrés", but: 100, val: nbAncres },
+  { id: "ancre250", fam: FAM_ANCRES, ic: "🔬", nom: "Savant", desc: "250 mots ancrés", but: 250, val: nbAncres },
+  { id: "ancre500", fam: FAM_ANCRES, ic: "💎", nom: "Érudit", desc: "500 mots ancrés", but: 500, val: nbAncres },
+  { id: "ancre1000", fam: FAM_ANCRES, ic: "🏛", nom: "Docte", desc: "1 000 mots ancrés", but: 1000, val: nbAncres },
+  { id: "acquis50", fam: FAM_ACQUIS, ic: "🌿", nom: "Racines", desc: "50 mots acquis", but: 50, val: nbAcquis },
+  { id: "acquis250", fam: FAM_ACQUIS, ic: "🌳", nom: "Tronc", desc: "250 mots acquis", but: 250, val: nbAcquis },
+  { id: "acquis1000", fam: FAM_ACQUIS, ic: "🍂", nom: "Ramure", desc: "1 000 mots acquis", but: 1000, val: nbAcquis },
+  { id: "lexicologue", fam: FAM_ACQUIS, ic: "👑", nom: "Lexicologue", desc: "tous les mots acquis", but: MOTS.length, val: nbAcquis },
+  { id: "redemption", fam: "Ténacité", ic: "⚔️", nom: "Rédemption", desc: "un mot difficile finit par être acquis", but: 1,
+    val: () => Object.values(etat.mots).filter((p) => p.acq && p.etaitDif).length },
+  { id: "relache10", fam: "Ténacité", ic: "🎯", nom: "Sans relâche", desc: "10 lots de découverte", but: 10,
+    val: () => etat.journal.filter((e) => e.type === "lot" && (e.nouveaux || e.connus)).length },
+];
+
+/** Accorde les badges atteints ; renvoie ceux qui viennent d'être gagnés. */
+export function verifierBadges(j = aujourdhui()) {
+  etat.badges ||= {};
+  const nouveaux = [];
+  for (const b of BADGES) {
+    if (etat.badges[b.id] == null && b.val() >= b.but) {
+      etat.badges[b.id] = j;
+      nouveaux.push(b);
+    }
+  }
+  if (nouveaux.length) enregistrer();
+  return nouveaux;
 }
