@@ -985,7 +985,7 @@ const actions = {
     etat.reglages.jours = js.includes(d) ? js.filter((x) => x !== d) : [...js, d];
     enregistrer(); rendre();
   },
-  sons: () => { etat.reglages.sons = !etat.reglages.sons; enregistrer(); rendre(); },
+  sons: () => { etat.reglages.sons = !etat.reglages.sons; enregistrer(); rendre(); son("juste"); },
   maj: mettreAJour,
   sauver: () => { const j = new Date(); telecharger(`lexis-sauvegarde-${j.toISOString().slice(0, 10)}.json`, exporter()); },
   restaurer: () => {
