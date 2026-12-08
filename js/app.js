@@ -92,7 +92,7 @@ function carteMot(m, { alt = false, comparer = false, masques = null } = {}) {
     })())}
     ${m.o ? `<div class="note">${esc(m.o)}</div>` : ""}
     ${m.th ? `<div class="themes">${themesHtml(m)}</div>` : ""}
-    ${comparer ? zone(m.id + ":cmp", comparaisonHtml(m)) : ""}
+    ${comparer ? ((c) => (c ? zone(m.id + ":cmp", c) : ""))(comparaisonHtml(m)) : ""}
   </div>`;
 }
 
