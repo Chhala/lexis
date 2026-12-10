@@ -3,7 +3,7 @@
    La version est écrite ICI (et non importée) : Safari ne détecte une mise à jour que si ce fichier change.
    _outils/publier.py la recopie depuis js/version.js à chaque publication. */
 
-const VERSION = "2.1.006";
+const VERSION = "2.1.007";
 const CACHE = "lexis2-" + VERSION;
 
 const FICHIERS = [
