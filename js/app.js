@@ -389,7 +389,9 @@ function ecranTest() {
         ${m.t ? `<div class="q-sub">Tournure : ${esc(m.t)}</div>` : ""}`;
     } else {
       const tr = phraseATrous(m);
-      corps = `<div class="q-lbl">Complète la phrase ${badge(m)}</div><div class="q">${esc(tr.avant)}<span class="trou"></span>${esc(tr.apres)}</div>`;
+      // La définition sous la phrase : sans elle, « des vertus ___ » ne dit pas quel mot on cherche.
+      corps = `<div class="q-lbl">Complète la phrase ${badge(m)}</div><div class="q">${esc(tr.avant)}<span class="trou"></span>${esc(tr.apres)}</div>
+        <div class="q-sub">Sens : ${sansMot(m.d, m)}</div>`;
     }
     // Bouton juste sous le champ : il reste visible au-dessus du clavier
     corps += `<div id="emplacement-champ"></div>
@@ -460,7 +462,9 @@ function valider() {
   const saisie = champ.value.trim();
   if (!saisie) { champ.focus({ preventScroll: true }); return; }
   garde.focus({ preventScroll: true }); // garde le clavier ouvert pendant la correction
-  const resultat = verifier(saisie, parId.get(item.id));
+  const m = parId.get(item.id);
+  // Phrase à trous : la forme accordée de la phrase (« tombereaux ») est juste, comme celle du dictionnaire.
+  const resultat = verifier(saisie, m, item.type === "trous" ? [phraseATrous(m)?.cache].filter(Boolean) : []);
   const ok = resultat !== "faux";
   const { revient, acquis } = noterReponse(item, ok);
   t.dernier = { resultat, saisie, revient, acquis, indice: t.indice };

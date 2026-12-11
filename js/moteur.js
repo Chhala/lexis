@@ -398,10 +398,10 @@ export function choixLequel(mot) {
  * Renvoie "juste" (exact), "presque" (accent oublié ou une lettre de travers : compte comme juste)
  * ou "faux".
  */
-export function verifier(reponse, mot) {
+export function verifier(reponse, mot, autres = []) {
   const brut = (reponse || "").trim().replace(/[’`]/g, "'").replace(/\s+/g, " ");
   if (!brut) return "faux";
-  const candidats = [mot.m, ...(mot.v || [])];
+  const candidats = [mot.m, ...(mot.v || []), ...autres];
   if (mot.t) {
     const pleine = mot.t.replace("___", mot.m).replace(/\bqqn\b|\bqqch\.?|…|\.\.\./g, " ");
     candidats.push(pleine);
