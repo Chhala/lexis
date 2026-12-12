@@ -6,7 +6,7 @@ import { aujourdhui, dateLisible } from "./jour.js";
 import {
   THEMES, parId, melanger, statut, compteurs, apercuLot, candidatsDecouverte, lieA, lotFaitAujourdhui,
   marquerAppris, marquerDejaConnu, reussite, echec, basculerFavori, noterIndice, liesAComparer, motsLies,
-  choisirExercice, choixLequel, phraseATrous, verifier, premiereSyllabe, tirageFlash, reponseFlash,
+  choisirExercice, choixLequel, phraseATrous, definitionDeFamille, verifier, premiereSyllabe, tirageFlash, reponseFlash,
   validerJourSerie, serieAffichee, INTERVALLES, MAX_PROPOSES_DECOUVERTE, NOUVEAUX_PAR_DECOUVERTE, decouperSansMot,
   reconcilierSerie, prochainJoker, calendrierSerie, offrirJokerDeDepart, verifierBadges,
   BADGES, JOKERS_MAX, JOURS_PAR_JOKER,
@@ -332,11 +332,13 @@ function ecranVerif() {
   const m = parId.get(v.ordre[v.idx]);
   const total = v.ordre.length * 2;
   const fait = (v.passe - 1) * v.ordre.length + v.idx;
-  const motVisible = v.passe === 1 || v.montre;
-  const defVisible = v.passe === 2 || v.montre;
+  // Définition de la même famille que le mot : on demande toujours la définition.
+  const versDef = v.passe === 1 || definitionDeFamille(m);
+  const motVisible = versDef || v.montre;
+  const defVisible = !versDef || v.montre;
   return `${enteteAppr("Vérification", fait / total)}
     <div class="scr center">
-      <div class="q-lbl center-t">Dans un autre ordre · ${v.passe === 1 ? "retrouve la définition" : "retrouve le mot"}</div>
+      <div class="q-lbl center-t">Dans un autre ordre · ${versDef ? "retrouve la définition" : "retrouve le mot"}</div>
       <div class="wcard center-t" style="padding:1.3rem 1rem">
         <div class="${motVisible ? "" : "masque"}"><div class="masquable" data-a="verifVoir" style="padding:.3rem 0"><div class="word xl">${esc(m.m)}</div></div></div>
         <div style="margin-top:.3rem">${badge(m)}</div>
@@ -368,7 +370,7 @@ function demarrerTest() {
   if (session.dec.choisis.length || session.dec.connus.length) { etat.decouverte.dernier = j; enregistrer(); }
   const file = melanger([
     ...session.revoir.map((id) => ({ id, type: choisirExercice(parId.get(id)), nouveau: false })),
-    ...session.dec.choisis.map((id) => ({ id, type: "taper", nouveau: true })),
+    ...session.dec.choisis.map((id) => ({ id, type: definitionDeFamille(parId.get(id)) ? "definition" : "taper", nouveau: true })),
   ]);
   session.test = { file, pos: 0, premiers: new Map(), indice: false, phase: "question", montre: false, dernier: null, acquis: 0 };
   session.etape = "test";
@@ -538,7 +540,7 @@ function ecranFin() {
 function demarrerFlash() {
   const mots = tirageFlash(etat.reglages.flash);
   if (!mots.length) { toast("Le Flash utilise les mots déjà vus : commence par un Apprentissage."); return; }
-  flash = { mots, idx: 0, sens: mots.map(() => (Math.random() < 0.5 ? "mot" : "def")), montre: false, resultats: [], fini: false };
+  flash = { mots, idx: 0, sens: mots.map((m) => (definitionDeFamille(m) || Math.random() < 0.5 ? "mot" : "def")), montre: false, resultats: [], fini: false };
   aller("flash");
 }
 

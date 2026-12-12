@@ -374,8 +374,23 @@ export function decouperSansMot(texte, mot) {
   }, []);
 }
 
+const cacheFamille = new Map();
+/**
+ * La définition contient un mot de la même famille (« Du musée » pour muséal, « Terme d'une corrélation »
+ * pour corrélat). Une fois masqué, il ne reste presque plus d'indice : on ne pose donc jamais cette
+ * définition en question, on montre le mot et on demande la définition.
+ */
+export function definitionDeFamille(mot) {
+  if (cacheFamille.has(mot.id)) return cacheFamille.get(mot.id);
+  const formes = [mot.m, ...(mot.v || [])].map((f) => normaliser(f).replace(/-$/, ""));
+  const r = decouperSansMot(mot.d, mot).some((p) => p.cache && !formes.includes(normaliser(p.t).replace(/-$/, "")));
+  cacheFamille.set(mot.id, r);
+  return r;
+}
+
 /** Exercice d'un mot à revoir, selon son niveau (entrelacement des formes). */
 export function choisirExercice(mot) {
+  if (definitionDeFamille(mot)) return "definition";
   const p = prog(mot.id);
   const lv = p?.lv || 1;
   const choix = ["taper"];
